@@ -188,13 +188,60 @@ final class AssetApiControllerFunctionalTest extends MauticMysqlTestCase
             'storageLocation' => 'local',
             'title'           => 'put again',
             'language'        => 'en',
-            // Sent because a full update without it returns a 500 on 8.x, see https://github.com/mautic/mautic/issues/18582
-            'disallow'        => 1,
         ]);
         $this->assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
         $this->assertFalse(json_decode((string) $this->client->getResponse()->getContent(), true)['asset']['trackDownloads']);
 
         unlink($assetsPath.'/put.txt');
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function dataCrawlerPreferences(): iterable
+    {
+        yield 'disallowed' => [true];
+        yield 'allowed' => [false];
+    }
+
+    #[DataProvider('dataCrawlerPreferences')]
+    public function testPutWithoutDisallowKeepsTheAssetsCrawlerPreference(bool $disallow): void
+    {
+        $assetsPath = $this->client->getKernel()->getContainer()->getParameter('mautic.upload_dir');
+        file_put_contents($assetsPath.'/crawler.txt', 'test');
+
+        try {
+            $this->client->request(Request::METHOD_POST, 'api/assets/new', [
+                'file'            => 'crawler.txt',
+                'storageLocation' => 'local',
+                'title'           => 'crawler',
+                'disallow'        => (int) $disallow,
+            ]);
+            $this->assertResponseStatusCodeSame(201, (string) $this->client->getResponse()->getContent());
+            $asset = json_decode((string) $this->client->getResponse()->getContent(), true)['asset'];
+            $this->assertSame($disallow, $asset['disallow']);
+
+            $url     = sprintf('/api/assets/%d/edit', $asset['id']);
+            $payload = [
+                'file'            => 'crawler.txt',
+                'storageLocation' => 'local',
+                'title'           => 'crawler updated',
+                'language'        => 'en',
+            ];
+
+            $this->client->request(Request::METHOD_PUT, $url, $payload);
+            $this->assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
+            $updatedAsset = json_decode((string) $this->client->getResponse()->getContent(), true)['asset'];
+            $this->assertSame($payload['title'], $updatedAsset['title']);
+            $this->assertSame($disallow, $updatedAsset['disallow']);
+
+            $payload['disallow'] = (int) !$disallow;
+            $this->client->request(Request::METHOD_PUT, $url, $payload);
+            $this->assertResponseIsSuccessful((string) $this->client->getResponse()->getContent());
+            $this->assertSame(!$disallow, json_decode((string) $this->client->getResponse()->getContent(), true)['asset']['disallow']);
+        } finally {
+            unlink($assetsPath.'/crawler.txt');
+        }
     }
 
     public function testNewAssetFollowsTheGlobalDownloadTrackingSetting(): void

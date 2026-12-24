@@ -104,6 +104,11 @@ final class AssetApiController extends CommonApiController
             $parameters['trackDownloads'] = $entity->getTrackDownloads();
         }
 
+        // Preserve the asset's crawler preference when a full update omits it.
+        if ('edit' === $action && $request->isMethod(Request::METHOD_PUT) && !array_key_exists('disallow', $this->entityRequestParameters)) {
+            $parameters['disallow'] = (bool) $entity->getDisallow();
+        }
+
         return $parameters;
     }
 }
